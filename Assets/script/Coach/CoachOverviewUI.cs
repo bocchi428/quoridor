@@ -2,12 +2,23 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// Game Record 화면의 "AI Coach" 버튼과 종합 리포트.
+// 플레이 기록 창의 "AI 코치 종합 리포트".
 // 최근 게임들을 한꺼번에 복기해서 평균 정확도, 판정 분포, 반복되는 약점과 조언을 보여 준다.
-// 씬 파일은 바꾸지 않고, RecordUI 씬이 열릴 때 코드로 붙는다.
+// 씬 파일은 바꾸지 않고, MainUI 씬이 열릴 때 코드로 붙는다. 기록 창(MenuPagesUI)에서 AI 코칭을 켜면 열 수 있다.
 public class CoachOverviewUI : MonoBehaviour
 {
-    private const string RecordSceneName = "RecordUI";
+    private const string MenuSceneName = "MainUI";
+
+    private static CoachOverviewUI instance;
+    public static bool IsOpen { get { return instance != null && instance.open; } }
+    public static int ClosedFrame = -1; // 닫은 프레임 (같은 ESC 로 뒤의 기록 창까지 닫히지 않게)
+
+    public static void OpenFromMenu(string gameScene)
+    {
+        if (instance == null) return;
+        if (!string.IsNullOrEmpty(gameScene)) instance.gameSceneName = gameScene;
+        instance.Open();
+    }
     private const int MaxGames = 20;
     private const int MinTurns = 4; // 이보다 짧은 기록은 평가하지 않는다
 
@@ -37,18 +48,14 @@ public class CoachOverviewUI : MonoBehaviour
 
     static void Attach(Scene scene)
     {
-        if (scene.name != RecordSceneName) return;
+        if (scene.name != MenuSceneName) return;
         if (FindObjectOfType<CoachOverviewUI>() != null) return;
         new GameObject("AI Coach overview").AddComponent<CoachOverviewUI>();
     }
 
-    void Start()
+    void Awake()
     {
-        RecordUIManager records = FindObjectOfType<RecordUIManager>();
-        if (records != null) gameSceneName = records.gameSceneName;
-
-        // Clear 버튼 왼쪽에 같은 모양의 버튼을 하나 더 둔다
-        QuoridorGUI.CloneButton("ClearButton", new Vector2(283f, -441f), "AI Coach", Open);
+        instance = this;
     }
 
     void Open()
@@ -62,6 +69,7 @@ public class CoachOverviewUI : MonoBehaviour
     void Close()
     {
         open = false;
+        ClosedFrame = Time.frameCount;
         QuoridorGUI.ShowCanvases(hiddenCanvases);
     }
 
@@ -108,6 +116,7 @@ public class CoachOverviewUI : MonoBehaviour
 
     void OnDestroy()
     {
+        if (instance == this) instance = null;
         if (open) QuoridorGUI.ShowCanvases(hiddenCanvases);
     }
 
@@ -141,14 +150,15 @@ public class CoachOverviewUI : MonoBehaviour
 
         Matrix4x4 old;
         float vw = QuoridorGUI.Begin(out old);
-        QuoridorGUI.Fill(new Rect(0f, 0f, vw, QuoridorGUI.RefHeight), QuoridorGUI.PanelColor);
+        QuoridorGUI.Dim(vw);
 
-        float w = Mathf.Min(1500f, vw - 60f);
-        float x = (vw - w) / 2f, y = 40f;
+        float w = Mathf.Min(1500f, vw - 140f);
+        float x = (vw - w) / 2f, y = 62f;
+        QuoridorGUI.Window(new Rect(x - 40f, 30f, w + 80f, QuoridorGUI.RefHeight - 60f)); // 설정 창과 같은 틀
 
-        GUI.Label(new Rect(x, y, w - 220f, 46f), "AI 코치 종합 리포트", QuoridorGUI.Title);
-        if (GUI.Button(new Rect(x + w - 200f, y, 200f, 48f), "돌아가기 (ESC)", QuoridorGUI.SmallButton)) { Close(); QuoridorGUI.End(old); return; }
-        y += 56f;
+        GUI.Label(new Rect(x, y, w - 240f, 50f), "AI 코치 종합 리포트", QuoridorGUI.Title);
+        if (GUI.Button(new Rect(x + w - 220f, y, 220f, 52f), "돌아가기 (ESC)", QuoridorGUI.Button)) { Close(); QuoridorGUI.End(old); return; }
+        y += 62f;
 
         if (entries.Count == 0)
         {
@@ -173,7 +183,7 @@ public class CoachOverviewUI : MonoBehaviour
 
         float leftW = Mathf.Min(620f, w * 0.44f), gap = 40f;
         float rx = x + leftW + gap, rw = w - leftW - gap;
-        float areaH = QuoridorGUI.RefHeight - y - 30f;
+        float areaH = QuoridorGUI.RefHeight - y - 60f;
 
         float leftH = LeftColumn(0f, leftW - 24f, false);
         leftScroll = GUI.BeginScrollView(new Rect(x, y, leftW, areaH), leftScroll, new Rect(0f, 0f, leftW - 24f, leftH));
@@ -205,8 +215,8 @@ public class CoachOverviewUI : MonoBehaviour
         }
         y += 56f;
 
-        if (draw) GUI.Label(new Rect(0f, y, w, 30f), "판정 분포", QuoridorGUI.Heading);
-        y += 36f;
+        if (draw) GUI.Label(new Rect(0f, y, w, 36f), "판정 분포", QuoridorGUI.Heading);
+        y += 44f;
         for (int v = 0; v < 7; v++)
         {
             if (draw)
@@ -220,8 +230,8 @@ public class CoachOverviewUI : MonoBehaviour
         }
         y += 18f;
 
-        if (draw) GUI.Label(new Rect(0f, y, w, 30f), "반복되는 약점", QuoridorGUI.Heading);
-        y += 38f;
+        if (draw) GUI.Label(new Rect(0f, y, w, 36f), "반복되는 약점", QuoridorGUI.Heading);
+        y += 44f;
         if (total.weaknesses.Count == 0)
         {
             if (draw) QuoridorGUI.Label(new Rect(0f, y, w, 28f), "뚜렷한 약점이 없습니다.", QuoridorGUI.Text, QuoridorGUI.GoodColor);
@@ -235,9 +245,8 @@ public class CoachOverviewUI : MonoBehaviour
                 QuoridorGUI.Label(new Rect(0f, y, w, 28f), "손해 " + s.loss.ToString("0.#") + "칸 (" + Mathf.RoundToInt(s.share * 100f) + "%)",
                     QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.UpperRight);
             }
-            y += 30f;
-            if (draw) QuoridorGUI.Label(new Rect(0f, y, w, 26f), "조언: " + s.advice, QuoridorGUI.Small, QuoridorGUI.AccentColor);
-            y += 30f;
+            y += 32f;
+            y += QuoridorGUI.Paragraph(draw, 0f, y, w, "조언: " + s.advice, QuoridorGUI.Small, QuoridorGUI.AccentColor) + 8f;
 
             float bx = 0f;
             foreach (CoachDecision d in s.examples)
@@ -251,8 +260,8 @@ public class CoachOverviewUI : MonoBehaviour
             y += 54f;
         }
 
-        if (draw) GUI.Label(new Rect(0f, y, w, 30f), "구간별 평균 손해", QuoridorGUI.Heading);
-        y += 36f;
+        if (draw) GUI.Label(new Rect(0f, y, w, 36f), "구간별 평균 손해", QuoridorGUI.Heading);
+        y += 44f;
         foreach (CoachPhaseStat phase in total.phases)
         {
             if (draw)
@@ -268,13 +277,10 @@ public class CoachOverviewUI : MonoBehaviour
 
         if (total.strengths.Count > 0)
         {
-            if (draw) GUI.Label(new Rect(0f, y, w, 30f), "잘한 점", QuoridorGUI.Heading);
-            y += 36f;
+            if (draw) GUI.Label(new Rect(0f, y, w, 36f), "잘한 점", QuoridorGUI.Heading);
+            y += 44f;
             foreach (string s in total.strengths)
-            {
-                if (draw) QuoridorGUI.Label(new Rect(0f, y, w, 26f), "· " + s, QuoridorGUI.Small, QuoridorGUI.GoodColor);
-                y += 28f;
-            }
+                y += QuoridorGUI.Paragraph(draw, 0f, y, w, "· " + s, QuoridorGUI.Small, QuoridorGUI.GoodColor) + 4f;
         }
         return y + 10f;
     }
@@ -282,8 +288,8 @@ public class CoachOverviewUI : MonoBehaviour
     // 오른쪽: 게임별 정확도 (최근 순). 누르면 그 게임의 복기 화면으로 간다.
     float RightColumn(float y, float w, bool draw)
     {
-        if (draw) GUI.Label(new Rect(0f, y, w, 30f), "게임별 정확도", QuoridorGUI.Heading);
-        y += 38f;
+        if (draw) GUI.Label(new Rect(0f, y, w, 36f), "게임별 정확도", QuoridorGUI.Heading);
+        y += 44f;
 
         foreach (Entry e in entries)
         {

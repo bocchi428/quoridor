@@ -73,7 +73,7 @@ public class GameManager : MonoBehaviour
             {
                 gameObject.AddComponent<ReplayPlayer>();
                 gameObject.AddComponent<ReplayUI>();
-                gameObject.AddComponent<CoachReplayUI>(); // AI 코치: 재생한 수의 판정과 근거
+                if (CoachSetting.Enabled) gameObject.AddComponent<CoachReplayUI>(); // AI 코치: 기록 창에서 켰을 때만
             }
             else if (SelectMode == GameMode.ONLINE && OnlineSession.InMatch)
             {
@@ -250,12 +250,15 @@ public class GameManager : MonoBehaviour
         return bounds;
     }
 
+    // 내려다보는 각도. 낮으면 벽과 말이 뒤 칸을 가려 판을 읽기 어렵고, 90 이면 높이가 안 보인다.
+    public const float CameraPitch = 58f;
+
     static void FitCamera(Camera camera, float heading, Bounds bounds)
     {
         if (camera == null) return;
         // Oblique orthographic view shows piece height without trapezoidal distortion.
         camera.orthographic = true;
-        camera.transform.rotation = Quaternion.Euler(48f, heading, 0f);
+        camera.transform.rotation = Quaternion.Euler(CameraPitch, heading, 0f);
         Quaternion inverse = Quaternion.Inverse(camera.transform.rotation);
         Vector3 projectedExtents = Vector3.zero;
         for (int x = -1; x <= 1; x += 2)
@@ -384,21 +387,14 @@ public class GameManager : MonoBehaviour
         viewportWidth = -1;
     }
 
-    // 방금 끝난 게임을 AI 코치 복기 화면(리플레이 + 코치 패널)으로 연다
-    public bool CanOpenCoachReview { get { return ReplayRecorder.LastFinished != null; } }
-
-    public void OpenCoachReview()
+    // 게임이 끝난 뒤: 메인 메뉴의 플레이 기록 창으로 간다. 방금 끝난 게임이 맨 위에 있고,
+    // 거기서 AI 코칭을 켜면 코치의 평가를 받을 수 있다.
+    public void GoToRecords()
     {
-        ReplayData data = ReplayRecorder.LastFinished;
-        if (data == null) return;
-
         ReplayRecorder.SaveAndClose();
-        ReplaySession.Begin(data);
-        ReplaySession.AutoPlay = false;
-        CoachReplayUI.OpenReportOnStart = true;
-        OnlineSession.End(); // 온라인 대전을 복기하는 동안에도 방에는 남아 있다 (복기를 닫으면 기록 화면으로)
-        Time.timeScale = 1f;
-        SceneManager.LoadScene(SceneManager.GetActiveScene().buildIndex);
+        ReplaySession.End();
+        OnlineSession.End(); // 온라인: 방에는 남아 있다 (기록 창을 닫으면 대기실로 돌아간다)
+        MenuPagesUI.GoToRecords();
     }
 
     // Pause / resume (used by the in-game menu)
