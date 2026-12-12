@@ -157,7 +157,7 @@ public class CoachOverviewUI : MonoBehaviour
         QuoridorGUI.Window(new Rect(x - 40f, 30f, w + 80f, QuoridorGUI.RefHeight - 60f)); // 설정 창과 같은 틀
 
         GUI.Label(new Rect(x, y, w - 240f, 50f), "AI 코치 종합 리포트", QuoridorGUI.Title);
-        if (GUI.Button(new Rect(x + w - 220f, y, 220f, 52f), "돌아가기 (ESC)", QuoridorGUI.Button)) { Close(); QuoridorGUI.End(old); return; }
+        if (GUI.Button(new Rect(x + w - 220f, y, 220f, 52f), "뒤로", QuoridorGUI.Button)) { Close(); QuoridorGUI.End(old); return; }
         y += 62f;
 
         if (entries.Count == 0)

@@ -1,4 +1,4 @@
-﻿using UnityEngine;
+using UnityEngine;
 using UnityEngine.UI;
 
 // Scene controls keep their settings logic; this component supplies the board-themed layout.
@@ -15,7 +15,7 @@ public class BoardSettingsStyle : MonoBehaviour
     public void Build(SettingsPanel target)
     {
         settings=target; panel=(RectTransform)transform;
-        font=Font.CreateDynamicFontFromOSFont(new[]{"Hancom Gothic Bold","Malgun Gothic"},36);
+        font=Font.CreateDynamicFontFromOSFont(new[]{"Malgun Gothic","Arial"},36);
         foreach(Transform child in transform) child.gameObject.SetActive(false);
         var oldImage=GetComponent<Image>(); if(oldImage!=null) {oldImage.sprite=null;oldImage.color=charcoal;}
         panel.anchorMin=panel.anchorMax=panel.pivot=new Vector2(.5f,.5f);panel.anchoredPosition=Vector2.zero;
@@ -50,7 +50,7 @@ public class BoardSettingsStyle : MonoBehaviour
         settings.beginnerToggle=Choice(difficulty,"Beginner","\uc26c\uc6c0",48,50,210,group);
         settings.normalToggle=Choice(difficulty,"Normal","\ubcf4\ud1b5",275,50,210,group);
         settings.hardToggle=Choice(difficulty,"Hard","\uc5b4\ub824\uc6c0",502,50,210,group);
-        start=(RectTransform)Action(transform,"StartMatch","\uac8c\uc784 \uc2dc\uc791",48,608,664,64,settings.StartMatch,true).transform;
+        start=(RectTransform)Action(transform,"StartMatch","시작",48,608,664,64,settings.StartMatch,true).transform;
         if(settings.blocker!=null)
         {
             var blocker=settings.blocker.GetComponent<Image>();
@@ -106,7 +106,7 @@ public class BoardSettingsStyle : MonoBehaviour
         Solid(parent,"HeaderLine",48,108,664,2,new Color32(92,68,51,255));
     }
     void Label(Transform parent,string name,string value,float x,float y,float w,float h,int size,TextAnchor alignment=TextAnchor.MiddleCenter)
-    {var label=Rect(name,parent,x,y,w,h).gameObject.AddComponent<Text>();label.font=font;label.text=value;label.fontSize=size;label.fontStyle=FontStyle.Bold;label.color=cream;label.alignment=alignment;label.alignByGeometry=true;label.raycastTarget=false;}
+    {var label=Rect(name,parent,x,y,w,h).gameObject.AddComponent<Text>();label.font=font;label.text=value;label.fontSize=size;label.fontStyle=FontStyle.Bold;label.color=cream;label.alignment=alignment;label.alignByGeometry=false;label.horizontalOverflow=HorizontalWrapMode.Wrap;label.verticalOverflow=VerticalWrapMode.Truncate;label.resizeTextForBestFit=true;label.resizeTextMinSize=18;label.resizeTextMaxSize=size;label.raycastTarget=false;if(alignment==TextAnchor.MiddleCenter)label.gameObject.AddComponent<QuoridorButtonTextCenter>();}
     Image Bevel(RectTransform root,float w,float h,bool primary)
     {
         Solid(root,"Shadow",4,5,w,h,new Color(0,0,0,.5f));

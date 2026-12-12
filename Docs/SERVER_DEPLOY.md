@@ -33,26 +33,37 @@ GitHub (bocchi428/quoridor, develop)
 
 ## 2. 접속 주소
 
+Windows 클라이언트의 온라인 메뉴는 고정 공개 주소 `wss://iialab.taileb48d1.ts.net:10000/ws`로 접속합니다.
+서버 주소 입력이나 로컬 서버 선택은 없으며, 저장된 닉네임이 있으면 온라인 메뉴를 열 때 자동으로 연결합니다.
+사용자 PC에는 Tailscale 설치나 연결이 필요 없습니다. 방 목록에서 참가하거나 방 이름·코드로 검색하고, 방 코드로 직접 참가할 수 있습니다.
+
 | 어디서 | 게임에 넣는 서버 주소 | 확인 여부 |
 |---|---|---|
 | 랩실 내부망 (같은 공유기) | `192.168.68.170` (= `ws://192.168.68.170:5300/ws`) | 서버가 모든 주소에서 5300 을 받고 있음. 내부망의 다른 PC에서 직접 접속해 보는 확인은 아직 못 함 |
 | Tailscale 로 연결된 PC | `100.123.46.106` (= `ws://100.123.46.106:5300/ws`) | 확인함 (상태 확인, 웹소켓 접속) |
-| 외부 인터넷 | 고정 주소 미정 (아래 참고) | 임시 Cloudflare Quick Tunnel 로 외부에서 `/healthz` 가 열리는 것까지만 확인함 |
+| 외부 인터넷 (게임 기본 주소) | `wss://iialab.taileb48d1.ts.net:10000/ws` | 공용 DNS가 반환한 인터넷 IP로 HTTPS 상태 확인과 WebSocket 연결 확인 |
 
 참고: 처음 전달받은 주소는 192.168.68.171 이었지만, 서버에서 확인한 실제 내부 주소는 **192.168.68.170** 입니다.
 
-### 외부 고정 주소 (미정)
+### 외부 고정 주소 (적용 완료)
 
-게임 서버의 5300 포트를 인터넷에 직접 열지 않고, 터널로 공개하는 방식을 씁니다. 후보는 둘입니다.
+랩실 서버의 Tailscale Funnel이 공개 HTTPS/WSS 요청을 `http://127.0.0.1:5300`으로 전달합니다.
+서버 쪽에서만 Tailscale을 사용하며, 게임 사용자는 일반 인터넷으로 접속합니다.
+기존 443·8443 포트의 다른 서비스는 유지하고, 쿼리도용 10000 포트만 추가했습니다.
 
-1. **Tailscale Funnel (추천)**: 이 서버는 이미 Tailscale Funnel 을 쓰고 있습니다(443, 8443 은 다른 서비스가 사용 중). 남은 포트 10000 을 쓰면 `wss://iialab.taileb48d1.ts.net:10000/ws` 가 고정 주소가 됩니다. 서버 관리자가 한 번 실행해야 합니다.
-   ```bash
-   sudo tailscale funnel --bg --https=10000 http://127.0.0.1:5300
-   ```
-   설정은 Tailscale 이 기억하므로 재부팅 후에도 유지됩니다.
-2. **Cloudflare Named Tunnel**: Cloudflare 계정과 도메인이 있어야 합니다. `cloudflared` 는 서버에 이미 설치되어 있습니다. 터널 토큰은 저장소에 넣지 말고 서버의 `~/.cloudflared/` 에만 둡니다.
+```bash
+# 적용한 설정 (--bg로 재부팅 후에도 유지)
+sudo tailscale funnel --bg --https=10000 http://127.0.0.1:5300
 
-임시 확인용으로는 `cloudflared tunnel --url http://127.0.0.1:5300` (Quick Tunnel)을 쓸 수 있지만, 실행할 때마다 주소가 바뀌므로 상시 운영에는 맞지 않습니다.
+# 현재 설정 확인
+tailscale funnel status
+
+# 쿼리도 공개 경로만 중지 (다른 포트는 유지)
+sudo tailscale funnel --https=10000 off
+```
+
+변경 전 설정은 설정을 적용한 계정의 `~/.local/state/quoridor-public/funnel-before.json`에 백업했습니다.
+운영 참고: https://tailscale.com/docs/reference/tailscale-cli/funnel
 
 ## 3. 자동 배포
 

@@ -3,7 +3,7 @@ using QuoridorOnline;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-// 메인 메뉴의 "Online Play" 버튼과 온라인 로비 (접속 → 방 목록 → 방).
+// 메인 메뉴의 "온라인" 버튼과 온라인 로비 (접속 → 방 목록 → 방).
 // 씬 파일은 바꾸지 않고, MainUI 씬이 열릴 때 코드로 붙는다.
 // 방장이 시작을 누르면 OnlineClient 가 양쪽 모두 게임 씬으로 넘긴다.
 public class OnlineLobbyUI : MonoBehaviour
@@ -17,15 +17,12 @@ public class OnlineLobbyUI : MonoBehaviour
     private bool buttonCloned;
     private static OnlineLobbyUI instance;
 
-    // 메인 메뉴가 직접 "온라인 플레이" 항목을 그릴 때 쓴다
+    // 메인 메뉴가 직접 "온라인" 항목을 그릴 때 쓴다
     public static bool IsOpen { get { return instance != null && instance.open; } }
     public static void OpenFromMenu() { if (instance != null) instance.Open(); }
 
     // 접속 화면
     private string nickname = "";
-    private string address = "";      // 친구 컴퓨터의 서버 주소 (이 컴퓨터가 서버면 쓰지 않는다)
-    private bool hostHere = true;     // 서버를 이 컴퓨터에서 켰는가
-    private readonly List<string> localAddresses = new List<string>();
 
     // 방 만들기 / 코드로 참가
     private string newTitle = "";
@@ -33,6 +30,7 @@ public class OnlineLobbyUI : MonoBehaviour
     private NetRoomSettings newSettings = new NetRoomSettings();
     private string joinCode = "";
     private string joinPassword = "";
+    private string roomQuery = "";
 
     private string notice = "";      // 화면 아래에 보여 주는 안내 (서버 오류는 client.LastError)
     private string chatInput = "";
@@ -62,15 +60,12 @@ public class OnlineLobbyUI : MonoBehaviour
 
         nickname = OnlineClient.SavedNickname;
         if (LooksLikeAddress(nickname)) nickname = ""; // 예전에 닉네임 칸에 주소를 적어 둔 경우
-        address = OnlineClient.SavedUrl;
-        hostHere = IsLocalAddress(address);
-        if (hostHere) address = "";
 
         // Rule 버튼 아래에 같은 모양의 버튼을 하나 더 둔다 (메뉴 글꼴에 한글이 없어 영어로 적는다)
         // 블록 메뉴(SoftMainMenu)는 온라인 항목을 스스로 그리므로 버튼을 따로 만들지 않는다
         instance = this;
         if (FindObjectOfType<SoftMainMenu>() != null) buttonCloned = true;
-        else buttonCloned = QuoridorGUI.CloneButton("PVPButton", new Vector2(0f, -262f), "Online Play", Open) != null;
+        else buttonCloned = QuoridorGUI.CloneButton("PVPButton", new Vector2(0f, -262f), "온라인", Open) != null;
 
         // 게임이 끝나고 대기실로 돌아왔거나, 방에 들어가 있는 채로 메뉴에 왔으면 바로 연다
         bool inRoom = OnlineClient.Exists && OnlineClient.Instance.InRoom;
@@ -88,9 +83,9 @@ public class OnlineLobbyUI : MonoBehaviour
         chatSeen = -1;
         hiddenCanvases = QuoridorGUI.HideCanvases();
         Input.imeCompositionMode = IMECompositionMode.On; // 닉네임·채팅에 한글 입력
-        localAddresses.Clear();
-        localAddresses.AddRange(FindLocalAddresses());
         if (client.Status == OnlineClient.State.Online && !client.InRoom) client.Send(Net.Rooms);
+        else if (client.Status == OnlineClient.State.Offline && !string.IsNullOrWhiteSpace(nickname))
+            client.ConnectToLab(nickname);
     }
 
     // 로비를 닫는다. 방에 있으면 방에서 나간다 (연결은 유지: 다시 열면 바로 목록이 보인다)
@@ -128,7 +123,7 @@ public class OnlineLobbyUI : MonoBehaviour
             if (!buttonCloned)
             {
                 QuoridorGUI.BeginCanvas(out old);
-                if (GUI.Button(new Rect(760f, 767f, 400f, 70f), "Online Play", QuoridorGUI.Button)) Open();
+                if (GUI.Button(new Rect(760f, 767f, 400f, 70f), "온라인", QuoridorGUI.Button)) Open();
                 QuoridorGUI.End(old);
             }
             return;
@@ -167,95 +162,49 @@ public class OnlineLobbyUI : MonoBehaviour
 
     void Header(Rect area, string title, string sub)
     {
-        QuoridorGUI.Label(new Rect(area.x, area.y, area.width, 50f), title, QuoridorGUI.Title, QuoridorGUI.TextColor);
+        QuoridorGUI.Cell(new Rect(area.x, area.y, area.width, 50f), title, QuoridorGUI.TextColor, 36);
         if (!string.IsNullOrEmpty(sub))
             QuoridorGUI.Label(new Rect(area.x, area.y + 52f, area.width, 30f), sub, QuoridorGUI.Text, QuoridorGUI.MutedColor);
     }
 
-    // ---- 접속 화면 ----
-    // 닉네임(내 이름)과 서버를 따로 묻는다. 서버는 "이 컴퓨터에서 켰다 / 친구 컴퓨터에 접속한다" 중에서 고르고,
-    // 주소는 친구 컴퓨터에 접속할 때만 적는다.
+    // The deployed lab server is selected by the client, never by a player-entered address.
     void DrawConnect(float vw)
     {
         bool busy = client.Status == OnlineClient.State.Connecting || client.Reconnecting;
         string error = client.LastError;
         string line = !string.IsNullOrEmpty(error) ? error : notice;
-
-        Rect p = new Rect((vw - 760f) / 2f, (QuoridorGUI.RefHeight - 800f) / 2f, 760f, 800f);
-        QuoridorGUI.Window(p);
-        if (QuoridorGUI.WindowHeader(p, "온라인 플레이"))
+        Rect panel = new Rect((vw - 760f) / 2f, (QuoridorGUI.RefHeight - 440f) / 2f, 760f, 440f);
+        QuoridorGUI.Window(panel);
+        if (QuoridorGUI.WindowHeader(panel, "온라인"))
         {
             if (busy) client.Disconnect();
             Close();
             return;
         }
-        float x = p.x + 48f, y = p.y + 126f, inner = p.width - 96f;
 
+        float x = panel.x + 48f, w = panel.width - 96f;
         GUI.enabled = !busy;
-
-        // 1. 닉네임
-        QuoridorGUI.Label(new Rect(x, y, inner, 38f), "닉네임", QuoridorGUI.Heading, QuoridorGUI.TextColor, TextAnchor.MiddleLeft);
-        y += 44f;
-        nickname = GUI.TextField(new Rect(x, y, inner, 52f), nickname, Net.MaxNameLength, QuoridorGUI.Field);
-        y += 58f;
-        QuoridorGUI.Label(new Rect(x, y, inner, 28f), "게임에서 상대에게 보일 내 이름입니다. (주소가 아니라 이름을 적어 주세요)",
-            QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
-        y += 50f;
-
-        // 2. 서버
-        QuoridorGUI.Label(new Rect(x, y, inner, 38f), "서버", QuoridorGUI.Heading, QuoridorGUI.TextColor, TextAnchor.MiddleLeft);
-        y += 46f;
-        float half = (inner - 16f) / 2f;
-        if (GUI.Toggle(new Rect(x, y, half, 64f), hostHere, "이 컴퓨터에서 서버를 켰어요", QuoridorGUI.SmallButton)) hostHere = true;
-        if (GUI.Toggle(new Rect(x + half + 16f, y, half, 64f), !hostHere, "친구 컴퓨터에 접속할게요", QuoridorGUI.SmallButton)) hostHere = false;
-        y += 80f;
-
-        Rect info = new Rect(x, y, inner, 150f);
-        QuoridorGUI.Fill(info, QuoridorGUI.PanelLightColor);
-        if (hostHere)
-        {
-            string mine = localAddresses.Count > 0 ? string.Join("   또는   ", localAddresses.ToArray()) : "(네트워크에 연결되어 있지 않습니다)";
-            QuoridorGUI.Label(new Rect(info.x + 20f, info.y + 12f, info.width - 40f, 30f), "친구에게 알려 줄 이 컴퓨터의 주소", QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
-            QuoridorGUI.Label(new Rect(info.x + 20f, info.y + 42f, info.width - 40f, 42f), mine, QuoridorGUI.Heading, QuoridorGUI.AccentColor, TextAnchor.MiddleLeft);
-            QuoridorGUI.Label(new Rect(info.x + 20f, info.y + 88f, info.width - 40f, 52f),
-                "서버가 꺼져 있으면 프로젝트의 Server/start-server.bat 을 먼저 실행하세요.\n친구는 같은 와이파이(공유기)에 연결되어 있어야 합니다.",
-                QuoridorGUI.Small, QuoridorGUI.MutedColor);
-        }
-        else
-        {
-            QuoridorGUI.Label(new Rect(info.x + 20f, info.y + 12f, info.width - 40f, 30f), "서버 주소 (서버를 켠 친구가 알려 준 주소)", QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
-            address = GUI.TextField(new Rect(info.x + 20f, info.y + 44f, info.width - 40f, 52f), address, 200, QuoridorGUI.Field);
-            QuoridorGUI.Label(new Rect(info.x + 20f, info.y + 102f, info.width - 40f, 30f), "예: 192.168.0.5   (숫자와 점으로 된 주소만 적으면 됩니다)",
-                QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
-        }
-        y += 166f;
-
-        // 안내 / 오류
+        QuoridorGUI.Label(new Rect(x, panel.y + 126f, w, 38f), "닉네임",
+            QuoridorGUI.Heading, QuoridorGUI.TextColor, TextAnchor.MiddleLeft);
+        nickname = GUI.TextField(new Rect(x, panel.y + 172f, w, 56f), nickname,
+            Net.MaxNameLength, QuoridorGUI.Field);
         if (!string.IsNullOrEmpty(line))
-            QuoridorGUI.Label(new Rect(x, y, inner, 56f), line, QuoridorGUI.Small,
-                !string.IsNullOrEmpty(error) ? QuoridorGUI.WarnColor : QuoridorGUI.AccentColor, TextAnchor.MiddleLeft);
-        y += 62f;
+            QuoridorGUI.Label(new Rect(x, panel.y + 240f, w, 60f), line, QuoridorGUI.Small,
+                !string.IsNullOrEmpty(error) ? QuoridorGUI.WarnColor : QuoridorGUI.AccentColor);
 
-        if (GUI.Button(new Rect(x, y, inner, 64f), busy ? "접속하는 중..." : "접속", QuoridorGUI.PrimaryButton))
+        float half = (w - 16f) / 2f;
+        if (GUI.Button(new Rect(x, panel.y + 316f, half, 64f), busy ? "연결 중" : "접속", QuoridorGUI.PrimaryButton))
         {
             string name = nickname.Trim();
-            if (name.Length == 0) notice = "닉네임을 입력해 주세요.";
-            else if (LooksLikeAddress(name)) notice = "닉네임 칸에는 이름을 적어 주세요. 주소는 '친구 컴퓨터에 접속할게요'를 고른 뒤 서버 주소 칸에 적습니다.";
-            else if (!hostHere && address.Trim().Length == 0) notice = "서버 주소를 입력해 주세요. (서버를 켠 친구에게 물어보세요)";
+            if (name.Length == 0 || LooksLikeAddress(name)) notice = "닉네임을 입력해 주세요.";
             else
             {
                 notice = "";
-                client.Connect(hostHere ? "localhost" : address, name);
+                client.ConnectToLab(name);
             }
         }
         GUI.enabled = true;
-        y += 80f;
-
-        if (busy)
-        {
-            if (GUI.Button(new Rect(x, y, half, 56f), "취소", QuoridorGUI.Button)) client.Disconnect();
-        }
-        if (GUI.Button(new Rect(x + half + 16f, y, half, 56f), "뒤로 (ESC)", QuoridorGUI.Button))
+        if (GUI.Button(new Rect(x + half + 16f, panel.y + 316f, half, 64f), busy ? "취소" : "뒤로", QuoridorGUI.Button))
         {
             if (busy) client.Disconnect();
             Close();
@@ -278,42 +227,10 @@ public class OnlineLobbyUI : MonoBehaviour
         return digits > 0 && dots >= 2;
     }
 
-    static bool IsLocalAddress(string s)
-    {
-        string t = (s ?? "").Trim().ToLowerInvariant();
-        if (t.StartsWith("ws://")) t = t.Substring(5);
-        return t.Length == 0 || t.StartsWith("localhost") || t.StartsWith("127.0.0.1");
-    }
-
-    // 이 컴퓨터가 공유기에서 받은 주소 (친구가 접속할 때 쓰는 주소). 인터넷으로 나가는 연결만 고른다.
-    static List<string> FindLocalAddresses()
-    {
-        List<string> result = new List<string>();
-        try
-        {
-            foreach (System.Net.NetworkInformation.NetworkInterface ni in System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces())
-            {
-                if (ni.OperationalStatus != System.Net.NetworkInformation.OperationalStatus.Up) continue;
-                if (ni.NetworkInterfaceType == System.Net.NetworkInformation.NetworkInterfaceType.Loopback) continue;
-                System.Net.NetworkInformation.IPInterfaceProperties props = ni.GetIPProperties();
-                if (props.GatewayAddresses.Count == 0) continue; // 가상 어댑터 등은 뺀다
-                foreach (System.Net.NetworkInformation.UnicastIPAddressInformation ip in props.UnicastAddresses)
-                {
-                    if (ip.Address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork) continue;
-                    string text = ip.Address.ToString();
-                    if (text.StartsWith("169.254.") || text.StartsWith("127.")) continue;
-                    if (!result.Contains(text) && result.Count < 2) result.Add(text);
-                }
-            }
-        }
-        catch (System.Exception) { /* 주소를 못 구해도 접속에는 지장이 없다 */ }
-        return result;
-    }
-
     // ---- 방 목록 ----
     void DrawList(Rect area)
     {
-        Header(area, "온라인 플레이", client.Nickname + " 님으로 접속했습니다.");
+        Header(area, "온라인", client.Nickname);
 
         float top = area.y + 100f;
         float bottom = area.yMax - 110f;
@@ -323,10 +240,16 @@ public class OnlineLobbyUI : MonoBehaviour
         // 왼쪽: 공개 방 목록
         Rect left = new Rect(area.x, top, leftW, bottom - top);
         QuoridorGUI.Fill(left, QuoridorGUI.PanelLightColor);
-        QuoridorGUI.Label(new Rect(left.x + 20f, left.y + 14f, 300f, 34f), "방 목록", QuoridorGUI.Heading, QuoridorGUI.TextColor);
+        QuoridorGUI.Label(new Rect(left.x + 20f, left.y + 14f, 120f, 34f), "방 목록", QuoridorGUI.Heading, QuoridorGUI.TextColor);
+        QuoridorGUI.Label(new Rect(left.x + 144f, left.y + 14f, 48f, 34f), "검색", QuoridorGUI.Small, QuoridorGUI.MutedColor);
+        string query = GUI.TextField(new Rect(left.x + 202f, left.y + 12f, left.width - 372f, 38f), roomQuery, 30, QuoridorGUI.Field);
+        if (query != roomQuery) { roomQuery = query; listScroll = Vector2.zero; }
         if (GUI.Button(new Rect(left.xMax - 150f, left.y + 12f, 130f, 36f), "새로고침", QuoridorGUI.SmallButton)) client.Send(Net.Rooms);
 
-        List<NetRoomSummary> rooms = client.Rooms;
+        string search = roomQuery.Trim();
+        List<NetRoomSummary> rooms = search.Length == 0 ? client.Rooms : client.Rooms.FindAll(room =>
+            (room.title ?? "").IndexOf(search, System.StringComparison.OrdinalIgnoreCase) >= 0 ||
+            (room.id ?? "").IndexOf(search, System.StringComparison.OrdinalIgnoreCase) >= 0);
         const float rowH = 86f;
         Rect view = new Rect(left.x + 12f, left.y + 60f, left.width - 24f, left.height - 72f);
         Rect content = new Rect(0f, 0f, view.width - 24f, Mathf.Max(view.height, rooms.Count * rowH));
@@ -334,7 +257,7 @@ public class OnlineLobbyUI : MonoBehaviour
         if (rooms.Count == 0)
         {
             QuoridorGUI.Label(new Rect(10f, 20f, content.width - 20f, 60f),
-                "열려 있는 방이 없습니다. 오른쪽에서 방을 만들어 보세요.", QuoridorGUI.Text, QuoridorGUI.MutedColor);
+                search.Length == 0 ? "방 없음" : "검색 결과 없음", QuoridorGUI.Text, QuoridorGUI.MutedColor);
         }
         for (int i = 0; i < rooms.Count; i++)
         {
@@ -343,14 +266,14 @@ public class OnlineLobbyUI : MonoBehaviour
             QuoridorGUI.Fill(row, QuoridorGUI.PanelColor);
 
             string title = (r.locked ? "[잠금] " : "") + r.title;
-            QuoridorGUI.Label(new Rect(row.x + 14f, row.y + 8f, row.width - 280f, 32f), title, QuoridorGUI.Heading, QuoridorGUI.TextColor);
+            QuoridorGUI.Cell(new Rect(row.x + 14f, row.y + 8f, row.width - 280f, 32f), title, QuoridorGUI.TextColor, 22);
 
             string status = r.status == Net.StatusPlaying ? "게임 중" : (r.status == Net.StatusEnded ? "게임 끝" : "대기 중");
             string info = "코드 " + r.id + "  ·  방장 " + r.host + "  ·  " + r.players + "/2명"
                           + (r.spectators > 0 ? " (관전 " + r.spectators + ")" : "")
                           + "  ·  " + status + "  ·  " + r.settings.timeMinutes + "분"
                           + (r.settings.allowHints ? "  ·  AI 추천" : "");
-            QuoridorGUI.Label(new Rect(row.x + 14f, row.y + 44f, row.width - 280f, 28f), info, QuoridorGUI.Small, QuoridorGUI.MutedColor);
+            QuoridorGUI.Cell(new Rect(row.x + 14f, row.y + 44f, row.width - 280f, 28f), info, QuoridorGUI.MutedColor, 17);
 
             bool canPlay = r.players < 2 && r.status != Net.StatusPlaying;
             GUI.enabled = canPlay;
@@ -366,7 +289,7 @@ public class OnlineLobbyUI : MonoBehaviour
         Rect create = new Rect(x, top, rightW, 470f);
         QuoridorGUI.Fill(create, QuoridorGUI.PanelLightColor);
         float cx = create.x + 20f, cy = create.y + 14f, cw = create.width - 40f;
-        QuoridorGUI.Label(new Rect(cx, cy, cw, 34f), "방 만들기", QuoridorGUI.Heading, QuoridorGUI.TextColor);
+        QuoridorGUI.Label(new Rect(cx, cy, cw, 34f), "생성", QuoridorGUI.Heading, QuoridorGUI.TextColor);
         cy += 48f;
 
         QuoridorGUI.Label(new Rect(cx, cy + 6f, 130f, 34f), "제목", QuoridorGUI.Text, QuoridorGUI.TextColor);
@@ -375,12 +298,11 @@ public class OnlineLobbyUI : MonoBehaviour
 
         QuoridorGUI.Label(new Rect(cx, cy + 6f, 130f, 34f), "비밀번호", QuoridorGUI.Text, QuoridorGUI.TextColor);
         newPassword = Digits(GUI.TextField(new Rect(cx + 130f, cy, 130f, 44f), newPassword, 4, QuoridorGUI.Field));
-        QuoridorGUI.Label(new Rect(cx + 272f, cy + 10f, cw - 272f, 30f), "비우면 공개 방", QuoridorGUI.Small, QuoridorGUI.MutedColor);
         cy += 60f;
 
         cy = DrawSettings(cx, cy, cw, newSettings, true, null);
 
-        if (GUI.Button(new Rect(cx, cy + 6f, cw, 56f), "방 만들기", QuoridorGUI.PrimaryButton))
+        if (GUI.Button(new Rect(cx, cy + 6f, cw, 56f), "생성", QuoridorGUI.PrimaryButton))
         {
             if (newPassword.Length != 0 && newPassword.Length != 4) notice = "비밀번호는 숫자 4자리여야 합니다.";
             else
@@ -396,12 +318,14 @@ public class OnlineLobbyUI : MonoBehaviour
         Rect join = new Rect(x, create.yMax + 20f, rightW, bottom - create.yMax - 20f);
         QuoridorGUI.Fill(join, QuoridorGUI.PanelLightColor);
         float jx = join.x + 20f, jy = join.y + 14f, jw = join.width - 40f;
-        QuoridorGUI.Label(new Rect(jx, jy, jw, 34f), "코드로 참가", QuoridorGUI.Heading, QuoridorGUI.TextColor);
-        jy += 48f;
-        QuoridorGUI.Label(new Rect(jx, jy + 6f, 130f, 34f), "방 코드", QuoridorGUI.Text, QuoridorGUI.TextColor);
-        joinCode = GUI.TextField(new Rect(jx + 130f, jy, 130f, 44f), joinCode, 4, QuoridorGUI.Field).ToUpperInvariant();
-        QuoridorGUI.Label(new Rect(jx + 272f, jy + 6f, 90f, 34f), "비밀번호", QuoridorGUI.Small, QuoridorGUI.TextColor);
-        joinPassword = Digits(GUI.TextField(new Rect(jx + 350f, jy, jw - 350f, 44f), joinPassword, 4, QuoridorGUI.Field));
+        QuoridorGUI.Label(new Rect(jx, jy, jw, 34f), "코드 참가", QuoridorGUI.Heading, QuoridorGUI.TextColor);
+        jy += 42f;
+        float fieldWidth = (jw - 16f) / 2f;
+        QuoridorGUI.Cell(new Rect(jx, jy, fieldWidth, 32f), "방 코드", QuoridorGUI.MutedColor, 17);
+        QuoridorGUI.Cell(new Rect(jx + fieldWidth + 16f, jy, fieldWidth, 32f), "비밀번호", QuoridorGUI.MutedColor, 17);
+        jy += 36f;
+        joinCode = GUI.TextField(new Rect(jx, jy, fieldWidth, 44f), joinCode, 4, QuoridorGUI.Field).ToUpperInvariant();
+        joinPassword = Digits(GUI.TextField(new Rect(jx + fieldWidth + 16f, jy, fieldWidth, 44f), joinPassword, 4, QuoridorGUI.Field));
         jy += 60f;
         GUI.enabled = joinCode.Trim().Length == 4;
         if (GUI.Button(new Rect(jx, jy, jw / 2f - 8f, 50f), "참가", QuoridorGUI.Button)) Join(joinCode, joinPassword, false);
@@ -410,12 +334,12 @@ public class OnlineLobbyUI : MonoBehaviour
 
         // 아래 버튼
         float by = area.yMax - 92f;
-        if (GUI.Button(new Rect(area.xMax - 400f, by, 190f, 52f), "접속 끊기", QuoridorGUI.Button))
+        if (GUI.Button(new Rect(area.xMax - 400f, by, 190f, 52f), "연결 해제", QuoridorGUI.Button))
         {
             client.Disconnect();
             notice = "";
         }
-        if (GUI.Button(new Rect(area.xMax - 190f, by, 190f, 52f), "뒤로 (ESC)", QuoridorGUI.Button)) Close();
+        if (GUI.Button(new Rect(area.xMax - 190f, by, 190f, 52f), "뒤로", QuoridorGUI.Button)) Close();
     }
 
     void JoinFromList(NetRoomSummary r, bool spectate)
@@ -463,7 +387,6 @@ public class OnlineLobbyUI : MonoBehaviour
         GUI.enabled = wasEnabled && editable;
         if (GUI.Button(new Rect(x + labelW + 160f, y, 50f, 44f), "+", QuoridorGUI.Button)) { s.timeMinutes = StepTime(s.timeMinutes, 1); changed = true; }
         GUI.enabled = wasEnabled;
-        QuoridorGUI.Label(new Rect(x + labelW + 222f, y + 10f, w - labelW - 222f, 30f), "한 사람당", QuoridorGUI.Small, QuoridorGUI.MutedColor);
         y += 54f;
 
         // 선공
@@ -474,7 +397,7 @@ public class OnlineLobbyUI : MonoBehaviour
         y += 54f;
 
         // 켜고 끄는 설정
-        bool hints = QuoridorGUI.Toggle(new Rect(x, y, w, 36f), s.allowHints, "AI 추천(H 키) 허용 (두 사람 모두)");
+        bool hints = QuoridorGUI.Toggle(new Rect(x, y, w, 36f), s.allowHints, "AI 추천");
         if (hints != s.allowHints) { s.allowHints = hints; changed = true; }
         y += 40f;
         bool spectators = QuoridorGUI.Toggle(new Rect(x, y, w, 36f), s.allowSpectators, "관전 허용");
@@ -505,7 +428,7 @@ public class OnlineLobbyUI : MonoBehaviour
         bool playing = room.status == Net.StatusPlaying;
 
         Header(area, (room.locked ? "[잠금] " : "") + room.title,
-            "방 코드 " + room.id + "  —  친구에게 이 코드" + (room.locked ? "와 비밀번호" : "") + "를 알려 주세요.");
+            "코드 · " + room.id);
 
         float top = area.y + 100f;
         float bottom = area.yMax - 110f;
@@ -552,7 +475,7 @@ public class OnlineLobbyUI : MonoBehaviour
         Rect settings = new Rect(area.x, members.yMax + 20f, leftW, bottom - members.yMax - 20f);
         QuoridorGUI.Fill(settings, QuoridorGUI.PanelLightColor);
         QuoridorGUI.Label(new Rect(settings.x + 20f, settings.y + 14f, settings.width - 40f, 34f),
-            host ? "방 설정" : "방 설정 (방장만 바꿀 수 있습니다)", QuoridorGUI.Heading, QuoridorGUI.TextColor);
+            "방 설정", QuoridorGUI.Heading, QuoridorGUI.TextColor);
         DrawSettings(settings.x + 20f, settings.y + 62f, settings.width - 40f, room.settings, host && !playing,
             () => client.Send(new NetMessage(Net.Settings) { settings = room.settings.Clone() }));
 
@@ -568,13 +491,13 @@ public class OnlineLobbyUI : MonoBehaviour
         if (playing)
         {
             // 게임이 진행 중인데 로비에 있다 (관전하다 돌아옴 등): 다시 들어간다
-            if (GUI.Button(new Rect(bx, by, 300f, 56f), "진행 중인 게임 보기", QuoridorGUI.Button)) client.Send(Net.Sync);
+            if (GUI.Button(new Rect(bx, by, 300f, 56f), "관전", QuoridorGUI.Button)) client.Send(Net.Sync);
         }
         else if (host)
         {
             bool ready = p1 != null && p2 != null && p1.connected && p2.connected;
             GUI.enabled = ready;
-            string start = room.status == Net.StatusEnded ? "재대결 시작" : "게임 시작";
+            string start = room.status == Net.StatusEnded ? "재대결" : "시작";
             if (GUI.Button(new Rect(bx, by, 300f, 56f), start, QuoridorGUI.PrimaryButton))
             {
                 client.ClearError();
@@ -582,16 +505,15 @@ public class OnlineLobbyUI : MonoBehaviour
             }
             GUI.enabled = true;
             if (!ready)
-                QuoridorGUI.Label(new Rect(bx + 316f, by + 14f, 500f, 30f), "두 자리가 모두 차면 시작할 수 있습니다.", QuoridorGUI.Small, QuoridorGUI.MutedColor);
+                QuoridorGUI.Label(new Rect(bx + 316f, by + 14f, 500f, 30f), "참가 대기", QuoridorGUI.Small, QuoridorGUI.MutedColor);
         }
         else
         {
-            string wait = me != null && me.seat < 0 ? "관전 중입니다. 방장이 시작하면 게임 화면으로 넘어갑니다."
-                                                    : "방장이 시작하기를 기다리는 중...";
+            string wait = me != null && me.seat < 0 ? "관전 대기" : "시작 대기";
             QuoridorGUI.Label(new Rect(bx, by + 12f, 700f, 30f), wait, QuoridorGUI.Text, QuoridorGUI.AccentColor);
         }
 
-        if (GUI.Button(new Rect(area.xMax - 220f, by, 220f, 56f), "방 나가기", QuoridorGUI.Button))
+        if (GUI.Button(new Rect(area.xMax - 220f, by, 220f, 56f), "퇴장", QuoridorGUI.Button))
         {
             client.LeaveRoom();
             client.ClearError();
@@ -613,7 +535,7 @@ public class OnlineLobbyUI : MonoBehaviour
             NetMember me = client.Me;
             if (me != null && me.seat < 0 && room.status != Net.StatusPlaying)
             {
-                if (GUI.Button(new Rect(row.xMax - 170f, row.y + 18f, 150f, 48f), "자리에 앉기", QuoridorGUI.SmallButton))
+                if (GUI.Button(new Rect(row.xMax - 170f, row.y + 18f, 150f, 48f), "참가", QuoridorGUI.SmallButton))
                 {
                     client.ClearError();
                     client.Send(Net.Sit);
@@ -628,7 +550,7 @@ public class OnlineLobbyUI : MonoBehaviour
                 QuoridorGUI.Label(new Rect(row.xMax - 330f, row.y + 28f, 150f, 30f), "연결 끊김", QuoridorGUI.Small, QuoridorGUI.WarnColor);
             if (host && m.id != room.you)
             {
-                if (GUI.Button(new Rect(row.xMax - 170f, row.y + 18f, 150f, 48f), "내보내기", QuoridorGUI.SmallButton)) Kick(m);
+                if (GUI.Button(new Rect(row.xMax - 170f, row.y + 18f, 150f, 48f), "추방", QuoridorGUI.SmallButton)) Kick(m);
             }
         }
         return y + 92f;
@@ -663,14 +585,14 @@ public class OnlineLobbyUI : MonoBehaviour
         }
         chatScroll = GUI.BeginScrollView(view, chatScroll, content);
         if (log.Count == 0)
-            QuoridorGUI.Label(new Rect(4f, 4f, content.width, 30f), "아직 대화가 없습니다.", QuoridorGUI.Small, QuoridorGUI.MutedColor);
+            QuoridorGUI.Label(new Rect(4f, 4f, content.width, 30f), "대화 없음", QuoridorGUI.Small, QuoridorGUI.MutedColor);
         for (int i = 0; i < log.Count; i++)
-            QuoridorGUI.Label(new Rect(4f, i * lineH, content.width - 8f, lineH), log[i], QuoridorGUI.Small, QuoridorGUI.TextColor);
+            QuoridorGUI.Cell(new Rect(4f, i * lineH, content.width - 8f, lineH), log[i], QuoridorGUI.TextColor, 17);
         GUI.EndScrollView();
 
         GUI.SetNextControlName("LobbyChat");
         chatInput = GUI.TextField(new Rect(r.x, r.yMax - 48f, r.width - 120f, 46f), chatInput, Net.MaxChatLength, QuoridorGUI.Field);
-        if (GUI.Button(new Rect(r.xMax - 110f, r.yMax - 48f, 110f, 46f), "보내기", QuoridorGUI.SmallButton)) SendChat();
+        if (GUI.Button(new Rect(r.xMax - 110f, r.yMax - 48f, 110f, 46f), "전송", QuoridorGUI.SmallButton)) SendChat();
     }
 
     void SendChat()
