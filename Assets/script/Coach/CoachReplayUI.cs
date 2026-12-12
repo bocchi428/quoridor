@@ -329,7 +329,7 @@ public class CoachReplayUI : MonoBehaviour, IQuoridorAgentHost
             GUI.depth = 10;  // 플레이어 정보 HUD 보다 아래 (리플레이 패널과 같음)
             if (collapsed)
             {
-                if (GUI.Button(new Rect(vw - 170f, 150f, 150f, 46f), "AI 코치 열기", QuoridorGUI.SmallButton)) collapsed = false;
+                if (GUI.Button(new Rect(vw - 170f, 150f, 150f, 46f), "코치", QuoridorGUI.SmallButton)) collapsed = false;
             }
             else DrawPanel(vw);
         }
@@ -392,9 +392,6 @@ public class CoachReplayUI : MonoBehaviour, IQuoridorAgentHost
 
         DrawDecision(x, y, w);
 
-        QuoridorGUI.Label(new Rect(x, QuoridorGUI.RefHeight - 76f, w, 66f),
-            "코치는 수읽기 봇이 " + CoachEngine.SearchDepth + "수 앞까지 읽은 결과로 판정합니다. 강화학습 AI의 선택은 참고용입니다.",
-            QuoridorGUI.Small, QuoridorGUI.MutedColor);
     }
 
     void DrawDecision(float x, float y, float w)
@@ -495,7 +492,7 @@ public class CoachReplayUI : MonoBehaviour, IQuoridorAgentHost
         float x = r.x + 36f, y = r.y + 26f, cw = r.width - 72f;
 
         GUI.Label(new Rect(x, y, cw - 200f, 46f), "AI 코치 리포트", QuoridorGUI.Title);
-        if (GUI.Button(new Rect(r.xMax - 196f, y, 160f, 46f), "닫기 (ESC)", QuoridorGUI.SmallButton)) reportOpen = false;
+        if (GUI.Button(new Rect(r.xMax - 196f, y, 160f, 46f), "닫기", QuoridorGUI.SmallButton)) reportOpen = false;
         y += 54f;
 
         string mode = data.mode == "PVE" ? "PVE · " + data.difficulty : (data.mode == "ONLINE" ? "온라인" : "PVP");

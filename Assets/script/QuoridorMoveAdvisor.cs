@@ -513,7 +513,8 @@ public class QuoridorMoveAdvisor : MonoBehaviour, IQuoridorAgentHost
         GUIStyle small = new GUIStyle(label) { fontSize = 16 };
         small.normal.textColor = new Color(0.75f, 0.75f, 0.75f);
         GUIStyle field = new GUIStyle(GUI.skin.textField) { font = font, fontSize = 22 };
-        GUIStyle button = new GUIStyle(GUI.skin.button) { font = font, fontSize = 22 };
+        QuoridorGUI.Ensure();
+        GUIStyle button = QuoridorGUI.Button;
 
         // 화면 전체를 어둡게, 가운데에 창
         Color oldColor = GUI.color;

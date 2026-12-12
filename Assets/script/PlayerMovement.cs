@@ -201,12 +201,6 @@ public class PlayerMovement : MonoBehaviour
     void OnGUI()
     {
         if (GameManager.Instance == null) return;
-        // 폰트 스타일 설정
-        GUIStyle style = new GUIStyle(GUI.skin.label);
-        style.fontSize = 25;
-        style.fontStyle = FontStyle.Bold;
-        style.font = QuoridorUIFont.Get();
-
         // 시간은 GameManager에서 가져옴
         float myTimer = (playerNumber == 1) ? GameManager.Instance.p1Timer : GameManager.Instance.p2Timer;
         string timeStr = string.Format("{0:00}:{1:00}", Mathf.FloorToInt(myTimer / 60), Mathf.FloorToInt(myTimer % 60));
@@ -214,36 +208,15 @@ public class PlayerMovement : MonoBehaviour
         bool active = IsMyTurnNow() && !GameManager.Instance.IsGameEnded;
         bool online = GameManager.Instance.gameMode == GameManager.GameMode.ONLINE;
         string title = online ? OnlineSession.NameOf(playerNumber) : $"Player {playerNumber}";
-        string turnMark = (online && IsRemoteControlled) ? "  [차례]" : "  [내 차례]";
-        string infoText = title + (active ? turnMark : "") +
-            $"\n시간: {timeStr}\n벽: {remainingWalls}";
-        Matrix4x4 oldMatrix = GUI.matrix;
-        float scale = Mathf.Min(Screen.height / 1080f, Screen.width / 960f);
-        GUI.matrix = Matrix4x4.Scale(new Vector3(scale, scale, 1));
-        float width = Screen.width / scale;
-
-        // 플레이어별 위치 및 색상 설정 (둘 다 하얀색으로 통일)
-        if (playerNumber == 1)
-        {
-            style.normal.textColor = Color.white;
-            GUI.Label(new Rect(30, 30, 300, 100), infoText, style);
-        }
-        else if (playerNumber == 2)
-        {
-            style.normal.textColor = Color.white;
-            GUI.Label(new Rect(width - 330, 30, 300, 100), infoText, style);
-        }
-        // 조작 안내는 한 번만: 보통은 Player 1 쪽에서, 온라인에서는 내가 조종하는 말 쪽에서 그린다
-        bool showHelp = online ? (playerNumber == OnlineSession.LocalPlayer) : (playerNumber == 1);
-        if (showHelp && !GameManager.Instance.IsGameEnded && !GameManager.Instance.isPaused && !ReplaySession.IsReplaying)
-        {
-            style.fontSize = 21;
-            style.alignment = TextAnchor.LowerCenter;
-            style.wordWrap = true;
-            GUI.Label(new Rect(20, Screen.height / scale - 70, width - 40, 60),
-                "화살표 클릭 / WASD·방향키: 이동  |  Tab: 벽/말  |  R: 벽 회전  |  Backspace: 취소  |  Space: 설치  |  ESC: 메뉴", style);
-        }
-        GUI.matrix = oldMatrix;
+        Matrix4x4 oldMatrix;
+        float width = QuoridorGUI.Begin(out oldMatrix);
+        Rect card = new Rect(playerNumber == 1 ? 20f : width - 320f, 20f, 300f, 112f);
+        QuoridorGUI.Fill(card, QuoridorGUI.PanelColor);
+        QuoridorGUI.Fill(new Rect(card.x, card.y, 4f, card.height), active ? QuoridorGUI.AccentColor : QuoridorGUI.LineColor);
+        QuoridorGUI.Cell(new Rect(card.x + 18f, card.y + 10f, 264f, 36f), title, active ? QuoridorGUI.AccentColor : QuoridorGUI.TextColor, 22);
+        QuoridorGUI.Cell(new Rect(card.x + 18f, card.y + 56f, 138f, 36f), timeStr, QuoridorGUI.TextColor, 26);
+        QuoridorGUI.Cell(new Rect(card.x + 170f, card.y + 56f, 112f, 36f), "벽 · " + remainingWalls, QuoridorGUI.MutedColor);
+        QuoridorGUI.End(oldMatrix);
     }
 
     // =========================================================

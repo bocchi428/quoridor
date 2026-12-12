@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Collections;
 using System.Collections.Generic;
@@ -64,7 +64,7 @@ public class BlockMenuDesignGallery : MonoBehaviour
     {
         if (IsLive)
         {
-            font=Font.CreateDynamicFontFromOSFont(new[]{"Hancom Gothic Bold","Malgun Gothic"},36);
+            font=Font.CreateDynamicFontFromOSFont(new[]{"Malgun Gothic","Arial"},36);
             var settings=liveManager.settingPanel.GetComponent<SettingsPanel>();
             foreach (var graphic in FindObjectsOfType<UnityEngine.UI.Graphic>(true))
             {
@@ -81,7 +81,7 @@ public class BlockMenuDesignGallery : MonoBehaviour
             yield break;
         }
         foreach(var root in SceneManager.GetActiveScene().GetRootGameObjects())if(root!=gameObject)root.SetActive(false);
-        font=Font.CreateDynamicFontFromOSFont(new[]{"Hancom Gothic Bold","Malgun Gothic"},36);
+        font=Font.CreateDynamicFontFromOSFont(new[]{"Malgun Gothic","Arial"},36);
         Screen.SetResolution(1920,1080,false);QualitySettings.antiAliasing=8;
         yield return new WaitForSecondsRealtime(.5f);Directory.CreateDirectory(output);
         for(design=0;design<10;design++)
@@ -154,7 +154,7 @@ public class BlockMenuDesignGallery : MonoBehaviour
     void Text(string text,Rect r,int size,Color color)
     {
         var style=new GUIStyle(GUI.skin.label){font=font,fontSize=size,alignment=TextAnchor.MiddleCenter,fontStyle=FontStyle.Bold,padding=new RectOffset(0,0,0,0),contentOffset=Vector2.zero};style.normal.textColor=color;
-        GUI.Label(new Rect(r.x+2,r.y+3,r.width,r.height),text,new GUIStyle(style){normal={textColor=new Color(0,0,0,.65f)}});
+        QuoridorGUI.CenterButtonText(style, false);
         GUI.Label(r,text,style);
     }
     void Logo(float x,float y,float pixel)
@@ -218,7 +218,7 @@ public class BlockMenuDesignGallery : MonoBehaviour
             else
             {
                 // 실제 메뉴에는 온라인 플레이가 하나 더 들어간다 (시안 캡처는 원래 5개 그대로)
-                string[] labels=IsLive?new[]{"AI와 플레이","친구와 플레이","온라인 플레이","플레이 기록","게임 방법","종료"}
+                string[] labels=IsLive?new[]{"AI 대전","로컬 대전","온라인","기록","규칙","종료"}
                     :new[]{"AI와 플레이","친구와 플레이","플레이 기록","게임 방법","종료"};
                 float step=IsLive?102:114, height=IsLive?82:86;
                 for(int i=0;i<labels.Length;i++)

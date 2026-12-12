@@ -23,6 +23,11 @@ public class OnlineClient : MonoBehaviour
     private const float PingInterval = 15f;
     private const float RetryInterval = 2f;
     private const int MaxChatLines = 40;
+    private const int ConnectTimeoutMilliseconds = 20000;
+    private const int MaxInitialRetries = 1;
+
+    // The deployed lab server. A saved address from an older build must never redirect the lobby.
+    public const string LabServerUrl = "wss://iialab.taileb48d1.ts.net:10000/ws";
 
     // 대전이 시작되면 여는 게임 씬 (로비가 메인 메뉴의 설정값으로 바꿔 둔다)
     public static string GameSceneName = "SampleScene";
@@ -60,7 +65,7 @@ public class OnlineClient : MonoBehaviour
 
     public static string SavedUrl
     {
-        get { return PlayerPrefs.GetString(PrefUrl, "localhost:" + Net.DefaultPort); }
+        get { return LabServerUrl; }
     }
 
     public static string SavedNickname
@@ -75,6 +80,8 @@ public class OnlineClient : MonoBehaviour
     private float retryTimer;
     private float pingTimer;
     private int generation;          // 연결을 새로 만들 때마다 증가. 예전 연결의 메시지를 걸러낸다
+    private int initialRetries;
+    private bool persistPreferences = true;
 
     private ClientWebSocket socket;
     private CancellationTokenSource cancel;
@@ -113,7 +120,7 @@ public class OnlineClient : MonoBehaviour
     public static string NormalizeUrl(string input)
     {
         string s = (input ?? "").Trim();
-        if (s.Length == 0) s = "localhost";
+        if (s.Length == 0) s = LabServerUrl;
 
         string scheme = "ws://";
         bool hasScheme = s.Contains("://");
@@ -141,20 +148,37 @@ public class OnlineClient : MonoBehaviour
         return scheme + s + path;
     }
 
+    public void ConnectToLab(string nickname)
+    {
+        Connect(LabServerUrl, nickname);
+    }
+
     public void Connect(string serverUrl, string nickname)
     {
-        PlayerPrefs.SetString(PrefUrl, (serverUrl ?? "").Trim());
-        PlayerPrefs.SetString(PrefName, (nickname ?? "").Trim());
-        PlayerPrefs.Save();
+        string target = NormalizeUrl(serverUrl);
+        if (persistPreferences)
+        {
+            string previous = PlayerPrefs.GetString(PrefUrl, "");
+            if (string.IsNullOrEmpty(previous) || NormalizeUrl(previous) != target)
+            {
+                // Reconnect tokens belong to one server; do not send old localhost tokens to the lab.
+                PlayerPrefs.DeleteKey(PrefRoom);
+                PlayerPrefs.DeleteKey(PrefToken);
+            }
+            PlayerPrefs.SetString(PrefUrl, target);
+            PlayerPrefs.SetString(PrefName, (nickname ?? "").Trim());
+            PlayerPrefs.Save();
+        }
 
-        url = NormalizeUrl(serverUrl);
+        url = target;
         Nickname = (nickname ?? "").Trim();
         LastError = "";
         wantOnline = true;
+        initialRetries = 0;
 
         // 지난번에 들어가 있던 방이 있으면 돌아가 본다 (게임 도중 프로그램이 꺼졌을 때)
-        roomId = PlayerPrefs.GetString(PrefRoom, "");
-        token = PlayerPrefs.GetString(PrefToken, "");
+        roomId = persistPreferences ? PlayerPrefs.GetString(PrefRoom, "") : "";
+        token = persistPreferences ? PlayerPrefs.GetString(PrefToken, "") : "";
 
         Open();
     }
@@ -208,12 +232,18 @@ public class OnlineClient : MonoBehaviour
     // ---- 통신 스레드 ----
     async Task Run(ClientWebSocket ws, CancellationToken ct, string target, int gen, ConcurrentQueue<string> queue, SemaphoreSlim signal)
     {
+        bool connectTimedOut = false;
         try
         {
             using (CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(ct))
             {
-                timeout.CancelAfter(8000);
-                await ws.ConnectAsync(new Uri(target), timeout.Token).ConfigureAwait(false);
+                timeout.CancelAfter(ConnectTimeoutMilliseconds);
+                try { await ws.ConnectAsync(new Uri(target), timeout.Token).ConfigureAwait(false); }
+                catch
+                {
+                    connectTimedOut = timeout.IsCancellationRequested && !ct.IsCancellationRequested;
+                    throw;
+                }
             }
             incoming.Enqueue(new Incoming { generation = gen, opened = true });
 
@@ -241,7 +271,14 @@ public class OnlineClient : MonoBehaviour
         catch (Exception e)
         {
             if (!ct.IsCancellationRequested)
-                incoming.Enqueue(new Incoming { generation = gen, error = "서버에 연결하지 못했습니다. (" + Short(e) + ")" });
+            {
+                Debug.LogWarning("[Online] Connection failed: " + e);
+                string error = connectTimedOut ? "서버 연결 시간이 초과되었습니다. 다시 접속해 주세요."
+                    : (e is ObjectDisposedException || e.GetBaseException() is ObjectDisposedException)
+                        ? "네트워크 연결에 실패했습니다. 다시 접속해 주세요."
+                        : "서버에 연결하지 못했습니다. (" + Short(e) + ")";
+                incoming.Enqueue(new Incoming { generation = gen, error = error });
+            }
         }
         finally
         {
@@ -325,9 +362,12 @@ public class OnlineClient : MonoBehaviour
         token = "";
         Reconnecting = false;
         ChatLog.Clear();
-        PlayerPrefs.DeleteKey(PrefRoom);
-        PlayerPrefs.DeleteKey(PrefToken);
-        PlayerPrefs.Save();
+        if (persistPreferences)
+        {
+            PlayerPrefs.DeleteKey(PrefRoom);
+            PlayerPrefs.DeleteKey(PrefToken);
+            PlayerPrefs.Save();
+        }
     }
 
     // ---------------------------------------------------------
@@ -370,6 +410,8 @@ public class OnlineClient : MonoBehaviour
         Status = State.Online;
         LastError = "";
         pingTimer = 0f;
+        initialRetries = 0;
+        if (roomId.Length == 0) Reconnecting = false;
 
         Send(new NetMessage(Net.Hello) { name = Nickname });
         if (roomId.Length > 0 && token.Length > 0) Send(new NetMessage(Net.Resume) { roomId = roomId, token = token });
@@ -383,7 +425,11 @@ public class OnlineClient : MonoBehaviour
         LastError = error;
 
         // 방에 들어가 있었다면 자리는 서버가 잠시 지켜 준다: 계속 다시 붙어 본다
-        Reconnecting = wantOnline && roomId.Length > 0 && token.Length > 0;
+        bool resumeRoom = roomId.Length > 0 && token.Length > 0;
+        bool retryInitial = !resumeRoom && initialRetries < MaxInitialRetries;
+        Reconnecting = wantOnline && (resumeRoom || retryInitial);
+        if (Reconnecting && retryInitial) initialRetries++;
+        if (Reconnecting) LastError = "";
         retryTimer = 0f;
         if (!Reconnecting) wantOnline = false;
 
@@ -415,9 +461,12 @@ public class OnlineClient : MonoBehaviour
                 roomId = msg.roomId;
                 token = msg.token;
                 Reconnecting = false;
-                PlayerPrefs.SetString(PrefRoom, roomId);
-                PlayerPrefs.SetString(PrefToken, token);
-                PlayerPrefs.Save();
+                if (persistPreferences)
+                {
+                    PlayerPrefs.SetString(PrefRoom, roomId);
+                    PlayerPrefs.SetString(PrefToken, token);
+                    PlayerPrefs.Save();
+                }
                 break;
 
             case Net.Room:

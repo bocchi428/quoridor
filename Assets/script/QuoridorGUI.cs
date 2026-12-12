@@ -80,8 +80,12 @@ public static class QuoridorGUI
     {
         GUIStyle s = new GUIStyle(GUI.skin.button) { font = font, fontSize = size, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
         s.border = new RectOffset(4, 4, 4, 5);
-        s.padding = new RectOffset(10, 10, 4, 6);
+        s.padding = new RectOffset(10, 10, 0, 0);
         s.margin = new RectOffset(3, 3, 3, 3);
+        CenterButtonText(s);
+        s.wordWrap = false;
+        s.clipping = TextClipping.Clip;
+        s.fixedHeight = s.fixedWidth = 0;
         Color lighter = Color.Lerp(face, Color.white, 0.16f), darker = Color.Lerp(face, Color.black, 0.22f);
         s.normal.background = Bevel(face);
         s.hover.background = s.focused.background = Bevel(lighter);
@@ -93,6 +97,14 @@ public static class QuoridorGUI
         s.normal.textColor = s.hover.textColor = s.active.textColor = s.focused.textColor = TextColor;
         s.onNormal.textColor = s.onHover.textColor = s.onActive.textColor = s.onFocused.textColor = TextColor;
         return s;
+    }
+
+    public static void CenterButtonText(GUIStyle style, bool buttonFace = true)
+    {
+        style.alignment = TextAnchor.MiddleCenter;
+        // Malgun Gothic's visible glyphs sit below the center of its IMGUI line box.
+        // Compensate for that bearing at every font size, rather than moving individual buttons.
+        style.contentOffset = new Vector2(0f, -Mathf.Round(style.fontSize * (buttonFace ? .18f : .14f)));
     }
 
     static Texture2D Bevel(Color face)
@@ -152,7 +164,11 @@ public static class QuoridorGUI
     static GUIStyle closeStyle;
     static GUIStyle PrimaryButtonless()
     {
-        if (closeStyle == null || closeStyle.font == null) closeStyle = new GUIStyle(Button) { fontSize = 30 };
+        if (closeStyle == null || closeStyle.font == null)
+        {
+            closeStyle = new GUIStyle(Button) { fontSize = 30 };
+            CenterButtonText(closeStyle);
+        }
         return closeStyle;
     }
 
@@ -225,6 +241,32 @@ public static class QuoridorGUI
         style.alignment = oldAnchor;
     }
 
+    static GUIStyle cellStyle;
+    // Single-line table cells never paint over the next column. The tooltip retains the full value.
+    public static void Cell(Rect r, string value, Color color, int size = 20)
+    {
+        Ensure();
+        if (cellStyle == null || cellStyle.font == null)
+            cellStyle = new GUIStyle(Text) { wordWrap = false, clipping = TextClipping.Clip,
+                alignment = TextAnchor.MiddleLeft, padding = new RectOffset(0, 0, 0, 0), contentOffset = Vector2.zero };
+        cellStyle.fontSize = size;
+        cellStyle.normal.textColor = color;
+        string full = value ?? "";
+        string shown = full;
+        if (cellStyle.CalcSize(new GUIContent(full)).x > r.width)
+        {
+            int lo = 0, hi = full.Length;
+            while (lo < hi)
+            {
+                int mid = (lo + hi + 1) / 2;
+                if (cellStyle.CalcSize(new GUIContent(full.Substring(0, mid) + "…")).x <= r.width) lo = mid;
+                else hi = mid - 1;
+            }
+            shown = full.Substring(0, lo) + "…";
+        }
+        GUI.Label(r, new GUIContent(shown, full), cellStyle);
+    }
+
     // 줄바꿈되는 글을 그리고, 차지한 높이를 돌려준다
     public static float Paragraph(float x, float y, float width, string text, GUIStyle style, Color color)
     {
@@ -267,11 +309,37 @@ public static class QuoridorGUI
         button.onClick.AddListener(onClick);
 
         TMPro.TMP_Text tmp = copy.GetComponentInChildren<TMPro.TMP_Text>(true);
-        if (tmp != null) tmp.text = label;
+        if (tmp != null)
+        {
+            tmp.text = label;
+            tmp.alignment = TMPro.TextAlignmentOptions.MidlineGeoAligned;
+            tmp.margin = Vector4.zero;
+            tmp.enableAutoSizing = true;
+            tmp.fontSizeMin = 16;
+            tmp.fontSizeMax = 26;
+            tmp.enableWordWrapping = false;
+            tmp.rectTransform.anchorMin = Vector2.zero;
+            tmp.rectTransform.anchorMax = Vector2.one;
+            tmp.rectTransform.offsetMin = new Vector2(6, 2);
+            tmp.rectTransform.offsetMax = new Vector2(-6, -2);
+        }
         else
         {
             Text text = copy.GetComponentInChildren<Text>(true);
-            if (text != null) text.text = label;
+            if (text != null)
+            {
+                text.text = label;
+                text.alignment = TextAnchor.MiddleCenter;
+                text.resizeTextForBestFit = true;
+                text.resizeTextMinSize = 16;
+                text.resizeTextMaxSize = 26;
+                text.rectTransform.anchorMin = Vector2.zero;
+                text.rectTransform.anchorMax = Vector2.one;
+                text.rectTransform.offsetMin = new Vector2(6, 2);
+                text.rectTransform.offsetMax = new Vector2(-6, -2);
+                if (text.GetComponent<QuoridorButtonTextCenter>() == null)
+                    text.gameObject.AddComponent<QuoridorButtonTextCenter>();
+            }
         }
         return button;
     }

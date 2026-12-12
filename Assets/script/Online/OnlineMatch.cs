@@ -407,7 +407,7 @@ public class OnlineMatch : MonoBehaviour
             Rect r = new Rect(vw / 2f - 300f, 440f, 600f, 200f);
             QuoridorGUI.Fill(r, QuoridorGUI.PanelColor);
             QuoridorGUI.Label(new Rect(r.x + 20f, r.y + 24f, r.width - 40f, 80f), fatal, QuoridorGUI.Text, QuoridorGUI.WarnColor, TextAnchor.UpperCenter);
-            if (GUI.Button(new Rect(r.x + 150f, r.y + 120f, 300f, 56f), "메인 화면으로", QuoridorGUI.Button)) gm.GoToMainMenu();
+            if (GUI.Button(new Rect(r.x + 150f, r.y + 120f, 300f, 56f), "메인", QuoridorGUI.Button)) gm.GoToMainMenu();
         }
 
         DrawChat(vw);

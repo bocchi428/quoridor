@@ -11,10 +11,10 @@ public class ReplayUI : MonoBehaviour
 
     private const float RefHeight = 1080f; // GameMenuUI 와 같은 기준 높이
     private const float PanelWidth = 440f;
-    private const float RowHeight = 58f;
+    private const float RowHeight = 76f;
 
     private static readonly float[] Speeds = { 0.5f, 1f, 2f, 3f, ReplayPlayer.FastForwardSpeed };
-    private static readonly string[] SpeedLabels = { "0.5x", "1x", "2x", "3x", "빠르게" };
+    private static readonly string[] SpeedLabels = { "0.5x", "1x", "2x", "3x", "최대" };
 
     private ReplayPlayer player;
     private GameManager gm;
@@ -24,6 +24,9 @@ public class ReplayUI : MonoBehaviour
     private Vector2 scroll;
     private bool confirmResume; // "게임을 재개하시겠습니까?" 확인창 표시 중
     private int lastShownTurn = -1;
+    private float[] rowOffsets, rowHeights, titleHeights;
+    private float rowContentHeight;
+    private float layoutWidth = -1f;
 
     private Texture2D panelTex;
     private Texture2D dimTex;
@@ -160,8 +163,8 @@ public class ReplayUI : MonoBehaviour
         GUI.Label(new Rect(x, y, w, 46f), "리플레이", titleStyle);
         y += 48f;
 
-        string mode = data.mode == "PVE" ? "PVE · " + data.difficulty : "PVP";
-        GUI.Label(new Rect(x, y, w, 30f), mode + "   " + data.date, textStyle);
+        string mode = data.mode == "PVE" ? "PVE · " + data.difficulty : (data.mode == "ONLINE" ? "온라인" : "PVP");
+        QuoridorGUI.Cell(new Rect(x, y, w, 32f), mode + "   " + data.date, QuoridorGUI.MutedColor, 18);
         y += 32f;
 
         string state = player.IsSeeking ? "이동 중..." : (player.IsPlaying ? "재생 중" : "일시정지");
@@ -176,9 +179,9 @@ public class ReplayUI : MonoBehaviour
 
         // 이전 턴 / 재생·일시정지 / 다음 턴
         float bw = (w - 16f) / 3f;
-        if (GUI.Button(new Rect(x, y, bw, 52f), "이전 턴", buttonStyle)) player.PreviousTurn();
-        if (GUI.Button(new Rect(x + bw + 8f, y, bw, 52f), player.IsPlaying ? "일시정지" : "재생", buttonStyle)) TogglePlay();
-        if (GUI.Button(new Rect(x + (bw + 8f) * 2f, y, bw, 52f), "다음 턴", buttonStyle)) player.NextTurn();
+        if (GUI.Button(new Rect(x, y, bw, 52f), "이전", buttonStyle)) player.PreviousTurn();
+        if (GUI.Button(new Rect(x + bw + 8f, y, bw, 52f), player.IsPlaying ? "정지" : "재생", buttonStyle)) TogglePlay();
+        if (GUI.Button(new Rect(x + (bw + 8f) * 2f, y, bw, 52f), "다음", buttonStyle)) player.NextTurn();
         y += 60f;
 
         // 배속
@@ -186,8 +189,8 @@ public class ReplayUI : MonoBehaviour
         Color oldBg = GUI.backgroundColor;
         for (int i = 0; i < Speeds.Length; i++)
         {
-            GUI.backgroundColor = Mathf.Approximately(player.Speed, Speeds[i]) ? new Color(0.45f, 0.75f, 1f) : oldBg;
-            if (GUI.Button(new Rect(x + (sw + 6f) * i, y, sw, 44f), SpeedLabels[i], buttonStyle)) player.Speed = Speeds[i];
+            GUI.backgroundColor = Mathf.Approximately(player.Speed, Speeds[i]) ? QuoridorGUI.AccentColor : oldBg;
+            if (GUI.Button(new Rect(x + (sw + 6f) * i, y, sw, 44f), SpeedLabels[i], QuoridorGUI.SmallButton)) player.Speed = Speeds[i];
         }
         GUI.backgroundColor = oldBg;
         y += 54f;
@@ -209,30 +212,50 @@ public class ReplayUI : MonoBehaviour
     {
         int count = rowTitles.Count;
         int current = player.AppliedTurns; // 0 = 시작 상태
+        float width = area.width - 24f;
+        if (rowOffsets == null || rowOffsets.Length != count || !Mathf.Approximately(layoutWidth, width))
+        {
+            layoutWidth = width;
+            rowOffsets = new float[count];
+            rowHeights = new float[count];
+            titleHeights = new float[count];
+            rowContentHeight = 0f;
+            for (int i = 0; i < count; i++)
+            {
+                rowOffsets[i] = rowContentHeight;
+                titleHeights[i] = Mathf.Max(32f, rowTitleStyle.CalcHeight(new GUIContent(rowTitles[i]), width - 64f) + 4f);
+                float detailHeight = rowDetailStyle.CalcHeight(new GUIContent(rowDetails[i]), width - 24f) + 6f;
+                rowHeights[i] = Mathf.Max(RowHeight, 6f + titleHeights[i] + detailHeight + 14f);
+                rowContentHeight += rowHeights[i];
+            }
+            lastShownTurn = -1;
+        }
 
         // 재생이 진행되면 현재 턴이 보이도록 따라간다
         if (current != lastShownTurn)
         {
             lastShownTurn = current;
-            float target = current * RowHeight - (area.height - RowHeight) / 2f;
-            scroll.y = Mathf.Clamp(target, 0f, Mathf.Max(0f, count * RowHeight - area.height));
+            int index = Mathf.Clamp(current, 0, count - 1);
+            float target = rowOffsets[index] - Mathf.Max(0f, area.height - rowHeights[index]) / 2f;
+            scroll.y = Mathf.Clamp(target, 0f, Mathf.Max(0f, rowContentHeight - area.height));
         }
 
-        Rect content = new Rect(0f, 0f, area.width - 24f, count * RowHeight);
+        Rect content = new Rect(0f, 0f, width, rowContentHeight);
         scroll = GUI.BeginScrollView(area, scroll, content);
 
         Color oldBg = GUI.backgroundColor;
         for (int i = 0; i < count; i++)
         {
-            Rect row = new Rect(0f, i * RowHeight, content.width, RowHeight - 4f);
+            Rect row = new Rect(0f, rowOffsets[i], content.width, rowHeights[i] - 4f);
             if (row.yMax < scroll.y || row.y > scroll.y + area.height) continue; // 보이는 행만 그린다
 
-            GUI.backgroundColor = (i == current) ? new Color(0.45f, 0.75f, 1f) : oldBg;
+            GUI.backgroundColor = (i == current) ? QuoridorGUI.AccentColor : oldBg;
             if (GUI.Button(row, GUIContent.none, buttonStyle)) player.SeekTo(i);
 
-            GUI.Label(new Rect(row.x + 12f, row.y + 4f, row.width - 20f, 26f), rowTitles[i], rowTitleStyle);
+            GUI.Label(new Rect(row.x + 12f, row.y + 6f, row.width - 64f, titleHeights[i]), rowTitles[i], rowTitleStyle);
             DrawVerdict(row, i - 1);
-            GUI.Label(new Rect(row.x + 12f, row.y + 28f, row.width - 20f, 22f), rowDetails[i], rowDetailStyle);
+            float detailY = row.y + 6f + titleHeights[i];
+            GUI.Label(new Rect(row.x + 12f, detailY, row.width - 24f, row.yMax - detailY - 6f), rowDetails[i], rowDetailStyle);
         }
         GUI.backgroundColor = oldBg;
 
@@ -251,7 +274,7 @@ public class ReplayUI : MonoBehaviour
         TextAnchor oldAnchor = rowTitleStyle.alignment;
         rowTitleStyle.normal.textColor = color;
         rowTitleStyle.alignment = TextAnchor.UpperRight;
-        GUI.Label(new Rect(row.x + 12f, row.y + 4f, row.width - 24f, 26f), symbol, rowTitleStyle);
+        GUI.Label(new Rect(row.xMax - 48f, row.y + 6f, 36f, 32f), symbol, rowTitleStyle);
         rowTitleStyle.normal.textColor = oldColor;
         rowTitleStyle.alignment = oldAnchor;
     }
@@ -274,11 +297,11 @@ public class ReplayUI : MonoBehaviour
         // 이어하기는 일시정지한 턴 경계에서만 가능 (턴 도중이나 끝난 게임의 마지막에서는 불가)
         bool wasEnabled = GUI.enabled;
         GUI.enabled = wasEnabled && player.CanResumeHere;
-        if (GUI.Button(new Rect(x, y, w, 56f), "여기서부터 이어하기", buttonStyle)) confirmResume = true;
+        if (GUI.Button(new Rect(x, y, w, 56f), "이어하기", buttonStyle)) confirmResume = true;
         GUI.enabled = wasEnabled;
         y += 66f;
 
-        if (GUI.Button(new Rect(x, y, w, 56f), "기록 화면으로 (ESC)", buttonStyle)) ExitToRecords();
+        if (GUI.Button(new Rect(x, y, w, 56f), "기록", buttonStyle)) ExitToRecords();
     }
 
     void DrawResumeConfirm(float vw)
@@ -291,19 +314,20 @@ public class ReplayUI : MonoBehaviour
         GUIStyle centered = new GUIStyle(titleStyle);
         centered.alignment = TextAnchor.MiddleCenter;
         centered.fontSize = 30;
-        GUI.Label(new Rect(r.x, r.y + 40f, r.width, 50f), "게임을 재개하시겠습니까? (Y/N)", centered);
+        GUI.Label(new Rect(r.x, r.y + 40f, r.width, 50f), "이어하기", centered);
 
         GUIStyle info = new GUIStyle(textStyle);
         info.alignment = TextAnchor.MiddleCenter;
         GUI.Label(new Rect(r.x, r.y + 100f, r.width, 36f), player.AppliedTurns + "턴이 끝난 상태에서 이어서 플레이합니다.", info);
 
-        if (GUI.Button(new Rect(r.x + 80f, r.y + 190f, 200f, 65f), "예 (Y)", buttonStyle)) ConfirmResume();
-        if (GUI.Button(new Rect(r.xMax - 280f, r.y + 190f, 200f, 65f), "아니오 (N)", buttonStyle)) confirmResume = false;
+        if (GUI.Button(new Rect(r.x + 80f, r.y + 190f, 200f, 65f), "확인", buttonStyle)) ConfirmResume();
+        if (GUI.Button(new Rect(r.xMax - 280f, r.y + 190f, 200f, 65f), "취소", buttonStyle)) confirmResume = false;
     }
 
     void EnsureStyles()
     {
-        if (panelTex == null) panelTex = MakeTex(new Color(0.11f, 0.12f, 0.16f, 1f));
+        QuoridorGUI.Ensure();
+        if (panelTex == null) panelTex = MakeTex(QuoridorGUI.PanelColor);
         if (dimTex == null) dimTex = MakeTex(new Color(0f, 0f, 0f, 0.6f));
         if (titleStyle != null) return;
 
@@ -324,10 +348,7 @@ public class ReplayUI : MonoBehaviour
         warnStyle.fontStyle = FontStyle.Bold;
         warnStyle.normal.textColor = new Color(1f, 0.4f, 0.35f);
 
-        buttonStyle = new GUIStyle(GUI.skin.button);
-        buttonStyle.font = font;
-        buttonStyle.fontSize = 22;
-        buttonStyle.fontStyle = FontStyle.Bold;
+        buttonStyle = new GUIStyle(QuoridorGUI.Button);
 
         rowTitleStyle = new GUIStyle(GUI.skin.label);
         rowTitleStyle.font = font;
@@ -335,7 +356,10 @@ public class ReplayUI : MonoBehaviour
         rowTitleStyle.fontStyle = FontStyle.Bold;
         rowTitleStyle.normal.textColor = Color.white;
         rowTitleStyle.clipping = TextClipping.Clip;
-        rowTitleStyle.wordWrap = false;
+        rowTitleStyle.wordWrap = true;
+        rowTitleStyle.padding = new RectOffset(0, 0, 0, 0);
+        rowTitleStyle.contentOffset = Vector2.zero;
+        rowTitleStyle.alignment = TextAnchor.UpperLeft;
 
         rowDetailStyle = new GUIStyle(rowTitleStyle);
         rowDetailStyle.fontSize = 16;

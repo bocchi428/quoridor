@@ -194,7 +194,7 @@ public class MenuPagesUI : MonoBehaviour
         if (GUI.Button(new Rect(x + 236f, by, 220f, 64f), "다음", QuoridorGUI.Button)) ruleIndex++;
         GUI.enabled = true;
         QuoridorGUI.Label(new Rect(x + 472f, by, 160f, 64f), (ruleIndex + 1) + " / " + Rules.Length, QuoridorGUI.Text, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
-        if (GUI.Button(new Rect(r.xMax - 48f - 300f, by, 300f, 64f), "닫기 (ESC)", QuoridorGUI.PrimaryButton)) Close();
+        if (GUI.Button(new Rect(r.xMax - 48f - 300f, by, 300f, 64f), "닫기", QuoridorGUI.PrimaryButton)) Close();
     }
 
     // ---------------------------------------------------------
@@ -202,7 +202,7 @@ public class MenuPagesUI : MonoBehaviour
     // ---------------------------------------------------------
     private class Row
     {
-        public string gameId, date, mode, result, reason, time;
+        public string gameId, date, mode, branch, result, reason, time;
         public bool hasReplay;
     }
 
@@ -234,7 +234,7 @@ public class MenuPagesUI : MonoBehaviour
             }
 
             string mode = isPve ? "AI 대전 · " + r.difficulty : (isOnline ? "온라인" : "친구 대전");
-            if (!string.IsNullOrEmpty(r.parentGameId)) mode += " (" + r.branchTurn + "턴에서 이어하기)";
+            string branch = string.IsNullOrEmpty(r.parentGameId) ? "" : "분기 · " + r.branchTurn + "턴";
 
             string result = isPve ? (p1Won ? "승리" : "패배 (AI 승)") : r.winner + " 승";
             if (!finished) result = "진행 중 (" + r.turnCount + "턴)";
@@ -245,6 +245,7 @@ public class MenuPagesUI : MonoBehaviour
                 gameId = r.gameId,
                 date = r.date,
                 mode = mode,
+                branch = branch,
                 result = result,
                 reason = finished ? r.reason : "-",
                 time = string.Format("{0:00}:{1:00}", total / 60, total % 60),
@@ -273,18 +274,14 @@ public class MenuPagesUI : MonoBehaviour
         bool coach = CoachSetting.Enabled;
         bool toggled = QuoridorGUI.Toggle(new Rect(option.x + 20f, option.y + 14f, 190f, 48f), coach, "AI 코칭");
         if (toggled != coach) { CoachSetting.Enabled = toggled; coach = toggled; }
-        QuoridorGUI.Label(new Rect(option.x + 220f, option.y, option.width - 520f, option.height),
-            coach ? "켜짐 — 기록을 열면 AI 코치가 내가 둔 수를 하나씩 평가하고, 더 좋은 수를 알려 줍니다."
-                  : "꺼짐 — 기록을 열면 그 게임을 다시 보기만 합니다. 켜면 AI 코치의 평가를 함께 볼 수 있습니다.",
-            QuoridorGUI.Small, coach ? QuoridorGUI.AccentColor : QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
         GUI.enabled = coach && !confirmClear;
-        if (GUI.Button(new Rect(option.xMax - 280f, option.y + 12f, 264f, 52f), "AI 코치 종합 리포트", QuoridorGUI.SmallButton))
+        if (GUI.Button(new Rect(option.xMax - 280f, option.y + 12f, 264f, 52f), "리포트", QuoridorGUI.SmallButton))
             CoachOverviewUI.OpenFromMenu(gameSceneName);
         GUI.enabled = true;
         y += 92f;
 
         // 표
-        float[] cols = { 0f, 250f, 610f, 880f, 1090f }; // 일시 / 종류 / 결과 / 사유 / 시간
+        float[] cols = { 0f, 260f, 570f, 800f, 990f }; // 마지막 200px은 리플레이 버튼 전용
         string[] heads = { "일시", "종류", "결과", "사유", "플레이 시간" };
         for (int i = 0; i < heads.Length; i++)
             QuoridorGUI.Label(new Rect(x + 16f + cols[i], y, 300f, 34f), heads[i], QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleLeft);
@@ -293,12 +290,12 @@ public class MenuPagesUI : MonoBehaviour
         float bottom = r.yMax - 116f;
         Rect view = new Rect(x, y, w, bottom - y);
         QuoridorGUI.Fill(view, QuoridorGUI.PanelLightColor);
-        const float rowH = 62f;
+        const float rowH = 76f;
         Rect content = new Rect(0f, 0f, view.width - 24f, Mathf.Max(view.height, rows.Count * rowH + 8f));
         GUI.enabled = !confirmClear;
         scroll = GUI.BeginScrollView(view, scroll, content);
         if (rows.Count == 0)
-            QuoridorGUI.Label(new Rect(0f, 0f, content.width, view.height), "아직 기록이 없습니다. 게임을 한 판 끝내면 여기에 나옵니다.",
+            QuoridorGUI.Label(new Rect(0f, 0f, content.width, view.height), "기록 없음",
                 QuoridorGUI.Text, QuoridorGUI.MutedColor, TextAnchor.MiddleCenter);
         for (int i = 0; i < rows.Count; i++)
         {
@@ -308,19 +305,21 @@ public class MenuPagesUI : MonoBehaviour
             string[] cells = { row.date, row.mode, row.result, row.reason, row.time };
             for (int c = 0; c < cells.Length; c++)
             {
-                float cw = (c + 1 < cols.Length ? cols[c + 1] : cols[c] + 150f) - cols[c] - 12f;
-                QuoridorGUI.Label(new Rect(rr.x + 8f + cols[c], rr.y, cw, rr.height), cells[c], QuoridorGUI.Text,
-                    c == 2 ? QuoridorGUI.TextColor : (c == 0 ? QuoridorGUI.TextColor : QuoridorGUI.MutedColor), TextAnchor.MiddleLeft);
+                float cw = (c + 1 < cols.Length ? cols[c + 1] : cols[c] + 130f) - cols[c] - 16f;
+                bool branched = c == 1 && !string.IsNullOrEmpty(row.branch);
+                Rect cell = new Rect(rr.x + 8f + cols[c], rr.y, cw, branched ? 36f : rr.height);
+                QuoridorGUI.Cell(cell, cells[c], c == 0 || c == 2 ? QuoridorGUI.TextColor : QuoridorGUI.MutedColor);
+                if (branched) QuoridorGUI.Cell(new Rect(cell.x, rr.y + 36f, cw, 28f), row.branch, QuoridorGUI.MutedColor, 16);
             }
             if (row.hasReplay)
             {
-                if (GUI.Button(new Rect(rr.xMax - 196f, rr.y + 5f, 188f, rr.height - 10f), coach ? "AI 코칭 받기" : "다시 보기",
+                if (GUI.Button(new Rect(rr.xMax - 196f, rr.y + 7f, 188f, rr.height - 14f), "리플레이",
                         coach ? QuoridorGUI.PrimaryButton : QuoridorGUI.SmallButton))
                     OpenReplay(row.gameId, coach);
             }
             else
             {
-                QuoridorGUI.Label(new Rect(rr.xMax - 196f, rr.y, 188f, rr.height), "다시 보기 없음", QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleCenter);
+                QuoridorGUI.Label(new Rect(rr.xMax - 196f, rr.y, 188f, rr.height), "없음", QuoridorGUI.Small, QuoridorGUI.MutedColor, TextAnchor.MiddleCenter);
             }
         }
         GUI.EndScrollView();
@@ -331,7 +330,7 @@ public class MenuPagesUI : MonoBehaviour
         if (confirmClear)
         {
             QuoridorGUI.Label(new Rect(x, by, 560f, 64f), "기록을 모두 지울까요? 되돌릴 수 없습니다.", QuoridorGUI.Text, QuoridorGUI.WarnColor, TextAnchor.MiddleLeft);
-            if (GUI.Button(new Rect(x + 570f, by, 180f, 64f), "지우기", QuoridorGUI.Button))
+            if (GUI.Button(new Rect(x + 570f, by, 180f, 64f), "삭제", QuoridorGUI.Button))
             {
                 GameRecords.Clear();
                 confirmClear = false;
@@ -342,10 +341,10 @@ public class MenuPagesUI : MonoBehaviour
         else
         {
             GUI.enabled = rows.Count > 0;
-            if (GUI.Button(new Rect(x, by, 240f, 64f), "기록 모두 지우기", QuoridorGUI.Button)) confirmClear = true;
+            if (GUI.Button(new Rect(x, by, 240f, 64f), "삭제", QuoridorGUI.Button)) confirmClear = true;
             GUI.enabled = true;
         }
-        if (GUI.Button(new Rect(r.xMax - 48f - 300f, by, 300f, 64f), "닫기 (ESC)", QuoridorGUI.PrimaryButton)) Close();
+        if (GUI.Button(new Rect(r.xMax - 48f - 300f, by, 300f, 64f), "닫기", QuoridorGUI.PrimaryButton)) Close();
     }
 
     void OpenReplay(string gameId, bool coach)
